@@ -61,6 +61,11 @@ local MODULE_TABS = {
         subtext = "Group steps & quests",
         icon = "Interface\\Icons\\Achievement_GuildPerk_Everyones A Hero",
     },
+    {
+        name = "Reminders",
+        subtext = "Town & City alerts",
+        icon = "Interface\\Icons\\INV_Letter_15",
+    },
 }
 
 local function SelectTab(tabIndex)
@@ -1669,14 +1674,204 @@ local function CreatePartyRXPPanel(parent)
 end
 
 -- ----------------------------------------------------------------------------
+-- Panel 9: Town & Capital City Reminders (RemindMe)
+-- ----------------------------------------------------------------------------
+local function CreateRemindersPanel(parent)
+    local p = CreateFrame("Frame", nil, parent)
+    p:SetAllPoints()
+
+    local RemindMe = addonTable.RemindMe or EFHelper.RemindMe
+    if RemindMe then
+        RemindMe._configPanel = p
+    end
+
+    local desc = CreatePanelHeader(p, "Town & Capital City Reminders (/remindme)", "Displays glanceable reminders upon arriving at a major capital city or leveling settlement.\nType |cffffffff/remindme [-c] <text>|r in chat to add a reminder (|cffffd100-c|r = capital cities only).")
+
+    p._getDB = function() return RemindMe and RemindMe:GetProfileDB() end
+
+    -- 1. Enable RemindMe Module
+    local enableCb = AddCheckbox(p, {
+        name = "EFHelperConfigRemindMeEnable",
+        label = "Enable Town & Capital City Reminders",
+        relativeTo = desc,
+        key = "enabled",
+        y = -10,
+        onClick = function()
+            if RemindMe then RemindMe:CheckLocationState() end
+            p:OnRefresh()
+        end,
+    })
+    p.enableCb = enableCb
+
+    -- 2. Include Small Towns & Outposts
+    local smallTownsCb = AddCheckbox(p, {
+        name = "EFHelperConfigRemindMeSmallTowns",
+        label = "Include Smaller Leveling Towns & Outposts (Crossroads, Brill, Goldshire, etc.)",
+        relativeTo = enableCb,
+        key = "includeSmallTowns",
+        onClick = function()
+            if RemindMe then RemindMe:CheckLocationState() end
+            p:OnRefresh()
+        end,
+    })
+    p.smallTownsCb = smallTownsCb
+
+    -- 3. Sliders: Snooze Delay & Exit Debounce
+    local snoozeSlider = AddSlider(p, {
+        name = "EFHelperConfigRemindMeSnooze",
+        label = "Snooze Delay (Minutes)",
+        relativeTo = smallTownsCb,
+        key = "snoozeDelayMinutes",
+        minVal = 2,
+        maxVal = 30,
+        step = 1,
+        valFormat = "%d min",
+        y = -16,
+    })
+
+    local debounceSlider = AddSlider(p, {
+        name = "EFHelperConfigRemindMeDebounce",
+        label = "Town Exit Debounce (Seconds)",
+        relativeTo = snoozeSlider,
+        key = "exitDebounceSec",
+        minVal = 15,
+        maxVal = 180,
+        step = 15,
+        valFormat = "%d sec",
+        y = -16,
+    })
+
+    -- 4. Action Buttons (Test Preview & Clear All)
+    local testBtn = AddButton(p, {
+        name = "EFHelperConfigRemindMeTestBtn",
+        text = "Test HUD Popup",
+        relativeTo = debounceSlider,
+        width = 130,
+        height = 22,
+        y = -20,
+        onClick = function()
+            if RemindMe then
+                RemindMe:ShowTestHUD()
+            end
+        end,
+    })
+
+    local clearBtn = AddButton(p, {
+        name = "EFHelperConfigRemindMeClearBtn",
+        text = "Clear All Reminders",
+        relativeTo = testBtn,
+        point = "LEFT",
+        relPoint = "RIGHT",
+        width = 140,
+        height = 22,
+        x = 10,
+        y = 0,
+        onClick = function()
+            if RemindMe then
+                RemindMe:ClearAllReminders()
+                p:OnRefresh()
+            end
+        end,
+    })
+
+    -- 5. Active Reminders List Container
+    local listTitle = p:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    listTitle:SetPoint("TOPLEFT", testBtn, "BOTTOMLEFT", 0, -16)
+    listTitle:SetText("|cffffd100Pending Reminders (This Character):|r")
+    p.listTitle = listTitle
+
+    local listFrame = CreateFrame("Frame", nil, p, "BackdropTemplate")
+    listFrame:SetPoint("TOPLEFT", listTitle, "BOTTOMLEFT", 0, -6)
+    listFrame:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -20, 14)
+    listFrame:SetBackdrop({
+        bgFile = "Interface\\Buttons\\WHITE8X8",
+        edgeFile = "Interface\\Buttons\\WHITE8X8",
+        edgeSize = 1,
+        insets = { left = 1, right = 1, top = 1, bottom = 1 },
+    })
+    listFrame:SetBackdropColor(0.02, 0.025, 0.035, 0.85)
+    listFrame:SetBackdropBorderColor(0.18, 0.18, 0.22, 0.75)
+
+    -- Pool of reminder rows in config
+    listFrame.rows = {}
+    for i = 1, 8 do
+        local row = CreateFrame("Frame", nil, listFrame)
+        row:SetHeight(20)
+        row:SetPoint("TOPLEFT", listFrame, "TOPLEFT", 6, -6 - (i - 1) * 22)
+        row:SetPoint("TOPRIGHT", listFrame, "TOPRIGHT", -6, -6 - (i - 1) * 22)
+
+        local delBtn = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+        delBtn:SetSize(52, 18)
+        delBtn:SetPoint("RIGHT", row, "RIGHT", 0, 0)
+        delBtn:SetText("Delete")
+        delBtn:SetScript("OnClick", function()
+            if row._id and RemindMe then
+                RemindMe:DeleteReminder(row._id)
+                p:OnRefresh()
+            end
+        end)
+
+        local rowText = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        rowText:SetPoint("LEFT", row, "LEFT", 4, 0)
+        rowText:SetPoint("RIGHT", delBtn, "LEFT", -6, 0)
+        rowText:SetJustifyH("LEFT")
+        rowText:SetWordWrap(false)
+
+        row.text = rowText
+        row.delBtn = delBtn
+        row:Hide()
+        listFrame.rows[i] = row
+    end
+
+    local emptyText = listFrame:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+    emptyText:SetPoint("CENTER", listFrame, "CENTER", 0, 0)
+    emptyText:SetText("No pending reminders. Type /remindme [-c] <text> in chat to set one.")
+    p.emptyText = emptyText
+
+    p.OnRefresh = function(self)
+        local prof = RemindMe and RemindMe:GetProfileDB()
+        local charDB = RemindMe and RemindMe:GetCharDB()
+
+        if self.enableCb and prof then
+            self.enableCb:SetChecked(prof.enabled ~= false)
+        end
+        if self.smallTownsCb and prof then
+            self.smallTownsCb:SetChecked(prof.includeSmallTowns ~= false)
+        end
+
+        local reminders = (charDB and charDB.reminders) or {}
+        local hasAny = (#reminders > 0)
+        emptyText:SetShown(not hasAny)
+        if self.listTitle then
+            self.listTitle:SetText(string.format("|cffffd100Pending Reminders (This Character: %d):|r", #reminders))
+        end
+
+        for i = 1, 8 do
+            local row = listFrame.rows[i]
+            local rem = reminders[i]
+            if rem then
+                local prefix = rem.capitalOnly and "|cffffd100[Capital City]|r " or "|cff0cd29f[Town/City]|r "
+                row.text:SetText(string.format("%s%s", prefix, rem.text or ""))
+                row._id = rem.id
+                row:Show()
+            else
+                row:Hide()
+            end
+        end
+    end
+
+    return p
+end
+
+-- ----------------------------------------------------------------------------
 -- Unified Window Builder
 -- ----------------------------------------------------------------------------
 function Config:GetOrCreateWindow()
     if configFrame then return configFrame end
 
-    -- Main Settings Window (Expanded to 740x500 for modern dual-pane layout)
+    -- Main Settings Window (Expanded to 740x520 for modern dual-pane layout with 9 tabs)
     local f = CreateFrame("Frame", "EFHelperConfigFrame", UIParent, "BasicFrameTemplateWithInset")
-    f:SetSize(740, 500)
+    f:SetSize(740, 520)
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 30)
     f:SetMovable(true)
     f:EnableMouse(true)
@@ -1712,16 +1907,17 @@ function Config:GetOrCreateWindow()
     sidebarTitle:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 10, -10)
     sidebarTitle:SetText("|cffffd100MODULES|r")
 
-    -- Sidebar Category Buttons
+    -- Sidebar Category Buttons (Spacing adjusted for 9 tabs)
     for i, data in ipairs(MODULE_TABS) do
         local tabBtn = CreateSidebarButton(sidebar, i, data)
-        tabBtn:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 4, -28 - (i - 1) * 48)
+        tabBtn:SetHeight(42)
+        tabBtn:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 4, -26 - (i - 1) * 46)
         table.insert(tabButtons, tabBtn)
     end
 
     -- Sidebar Version Footer
     local versionText = sidebar:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-    versionText:SetPoint("BOTTOM", sidebar, "BOTTOM", 0, 10)
+    versionText:SetPoint("BOTTOM", sidebar, "BOTTOM", 0, 8)
     versionText:SetText("|cff666666EFHelper v" .. (EFHelper.version or "1.0") .. "|r")
 
     -- Right Inset Content Area
@@ -1746,6 +1942,7 @@ function Config:GetOrCreateWindow()
     panels[6] = CreateTrainSpellsPanel(contentArea)
     panels[7] = CreateWaypointBridgePanel(contentArea)
     panels[8] = CreatePartyRXPPanel(contentArea)
+    panels[9] = CreateRemindersPanel(contentArea)
 
     -- Default to Tab 1
     SelectTab(1)

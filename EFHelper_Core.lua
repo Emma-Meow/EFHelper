@@ -104,11 +104,27 @@ local dbDefaults = {
             locked = false,
             pos = nil,
         },
+
+        RemindMe = {
+            enabled = true,
+            includeSmallTowns = true,
+            snoozeDelayMinutes = 10,
+            exitDebounceSec = 60,
+            locked = false,
+            pos = nil,
+        },
     },
     char = {
         lastSpell = nil,
         lastMobName = nil,
         _migratedFromLegacy = false,
+        RemindMe = {
+            reminders = {},
+            lastSnoozeTown = nil,
+            lastSnoozeCapital = false,
+            lastSnoozeTime = 0,
+            lastExitTime = 0,
+        },
         XPBar = {
             sessionStartTime = nil,
             sessionStartXP = nil,

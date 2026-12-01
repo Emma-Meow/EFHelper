@@ -186,16 +186,27 @@ end
 -- ----------------------------------------------------------------------------
 local isUpdatingRXP = false
 
+local function GetRXPTargeting()
+    local RXP = LibStub and LibStub("AceAddon-3.0", true) and LibStub("AceAddon-3.0"):GetAddon("RXPGuides", true)
+    if not RXP then return nil end
+    return RXP:GetModule("Targeting", true) or RXP.targeting
+end
+
 local function EnsurePing(btn)
+    if not btn or not btn.GetAttribute then return end
     if InCombatLockdown and InCombatLockdown() then return end
     local text = btn:GetAttribute("macrotext")
-    if type(text) == "string" and not text:find("/ping") then
+    if type(text) == "string" and text ~= "" and not text:find("/ping", 1, true) then
         isUpdatingRXP = true
-        if not text:find("/cleartarget %[dead%]") then
-            text = text .. "\n/cleartarget [dead]"
+        if not text:find("/cleartarget [dead]", 1, true) then
+            if text:find("\n/tm ", 1, true) then
+                text = text:gsub("\n/tm ", "\n/cleartarget [dead]\n/tm ", 1)
+            else
+                text = text .. "\n/cleartarget [dead]"
+            end
         end
         text = text .. "\n/ping [@target, exists]"
-        btn:SetAttribute("macrotext", text)
+        pcall(btn.SetAttribute, btn, "macrotext", text)
         isUpdatingRXP = false
     end
 end
@@ -208,7 +219,7 @@ local function HookRXPButton(btn)
         btn._efHookedAttr = true
         hooksecurefunc(btn, "SetAttribute", function(self, attr, val)
             if isUpdatingRXP or (InCombatLockdown and InCombatLockdown()) then return end
-            if attr == "macrotext" and type(val) == "string" and not val:find("/ping") then
+            if attr == "macrotext" and type(val) == "string" and not val:find("/ping", 1, true) then
                 EnsurePing(self)
             end
         end)
@@ -228,25 +239,63 @@ local function HookRXPButton(btn)
     end
 end
 
-function Tagging:HookAllRXPButtons()
-    local targetFrame = _G.RXPTargetFrame
-    if not targetFrame or not targetFrame.enemyTargetButtons then return end
-    for _, btn in ipairs(targetFrame.enemyTargetButtons) do
-        HookRXPButton(btn)
+local function CollectRXPEnemyButtons(targeting)
+    local buttons
+    if targeting and targeting.activeTargetWindow and targeting.activeTargetWindow.enemyTargetButtons then
+        buttons = targeting.activeTargetWindow.enemyTargetButtons
     end
+
+    local targetFrame = _G.RXPTargetFrame
+    if not buttons and targetFrame then
+        if targetFrame.obj and targetFrame.obj.enemyTargetButtons then
+            buttons = targetFrame.obj.enemyTargetButtons
+        elseif targetFrame.enemyTargetButtons then
+            buttons = targetFrame.enemyTargetButtons
+        end
+    end
+
+    if buttons and #buttons > 0 then
+        return buttons
+    end
+
+    -- Defensive fallback: scan global enemy button names directly
+    local fallback = {}
+    local i = 1
+    while true do
+        local btn = _G["RXPTargetFrame_EnemyButton" .. i]
+        if not btn then break end
+        fallback[i] = btn
+        i = i + 1
+    end
+    return fallback
 end
 
-function Tagging:InitRXP()
+function Tagging:HookAllRXPButtons()
     local targetFrame = _G.RXPTargetFrame
     if targetFrame and not targetFrame._efHooked then
         targetFrame._efHooked = true
         targetFrame:HookScript("OnShow", function() Tagging:HookAllRXPButtons() end)
     end
 
-    local RXP = LibStub and LibStub("AceAddon-3.0", true) and LibStub("AceAddon-3.0"):GetAddon("RXPGuides", true)
-    if RXP then
-        local targeting = RXP:GetModule("Targeting", true) or RXP.targeting
-        if targeting and targeting.UpdateTargetFrame and not targeting._efHooked then
+    local buttons = CollectRXPEnemyButtons(GetRXPTargeting())
+    for _, btn in ipairs(buttons) do
+        HookRXPButton(btn)
+    end
+end
+
+function Tagging:InitRXP()
+    local targeting = GetRXPTargeting()
+    if targeting then
+        if targeting.ConfigureTargetButton and not targeting._efHookedConfigure then
+            targeting._efHookedConfigure = true
+            hooksecurefunc(targeting, "ConfigureTargetButton", function(_, btn, _, kind)
+                if kind ~= "friendly" then
+                    HookRXPButton(btn)
+                end
+            end)
+        end
+
+        if targeting.UpdateTargetFrame and not targeting._efHooked then
             targeting._efHooked = true
             hooksecurefunc(targeting, "UpdateTargetFrame", function() Tagging:HookAllRXPButtons() end)
         end
